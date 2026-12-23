@@ -1,24 +1,26 @@
 import AVFoundation
-import AudioToolbox
+import CoreMedia
 import Foundation
 
 enum RecorderError: LocalizedError {
     case noInput
-    case deviceSelection(OSStatus)
-    case converter
+    case cannotOpen(String)
 
     var errorDescription: String? {
         switch self {
         case .noInput: return "No hay ningún micrófono disponible."
-        case .deviceSelection(let status): return "No se pudo seleccionar el micrófono (código \(status))."
-        case .converter: return "No se pudo preparar la conversión de audio a 16 kHz."
+        case .cannotOpen(let name): return "No se pudo abrir el micrófono «\(name)»."
         }
     }
 }
 
-/// Graba del micrófono con AVAudioEngine y deja las muestras en el formato que
-/// espera Parakeet: Float32, mono, 16 kHz. Todo queda en memoria; no se escribe audio a disco.
-final class AudioRecorder: @unchecked Sendable {
+/// Graba del micrófono y deja las muestras en el formato que espera Parakeet:
+/// Float32, mono, 16 kHz. Todo queda en memoria; no se escribe audio a disco.
+///
+/// Usa una sesión de captura atada a ESE micrófono. Con AVAudioEngine, al elegir uno distinto
+/// del predeterminado del sistema (por ejemplo, con unos audífonos Bluetooth conectados), el motor
+/// seguía usando el formato del predeterminado y no llegaba sonido.
+final class AudioRecorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     static let sampleRate: Double = 16_000
     /// Tope de seguridad por si la tecla se queda "pegada": 2 minutos.
     static let maxSamples = Int(sampleRate) * 120
@@ -28,69 +30,73 @@ final class AudioRecorder: @unchecked Sendable {
     /// Se llama (una vez) cuando se alcanza el tiempo máximo.
     var onLimitReached: (@Sendable () -> Void)?
 
-    private var engine: AVAudioEngine?
+    private var session: AVCaptureSession?
+    private let queue = DispatchQueue(label: "local.dictado.DictadoMac.audio")
     private let lock = NSLock()
     private var samples: [Float] = []
     private var limitNotified = false
     private(set) var isRecording = false
 
-    /// Empieza a grabar. `deviceID == nil` usa el micrófono predeterminado del sistema.
-    func start(deviceID: AudioDeviceID?) throws {
+    /// El micrófono con ese UID; si está vacío o ya no está conectado, el predeterminado del sistema.
+    static func captureDevice(uid: String) -> AVCaptureDevice? {
+        if !uid.isEmpty {
+            if let device = AVCaptureDevice(uniqueID: uid) { return device }
+            if let name = AudioDevices.device(withUID: uid)?.name {
+                let found = AVCaptureDevice.DiscoverySession(
+                    deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified
+                ).devices.first { $0.localizedName == name }
+                if let found { return found }
+            }
+        }
+        return AVCaptureDevice.default(for: .audio)
+    }
+
+    /// Empieza a grabar. `deviceUID` vacío usa el micrófono predeterminado del sistema.
+    func start(deviceUID: String) throws {
         guard !isRecording else { return }
-
-        // Motor nuevo en cada grabación: evita arrastrar estado de un micrófono anterior.
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-
-        if var id = deviceID, let unit = input.audioUnit {
-            let status = AudioUnitSetProperty(
-                unit,
-                kAudioOutputUnitProperty_CurrentDevice,
-                kAudioUnitScope_Global,
-                0,
-                &id,
-                UInt32(MemoryLayout<AudioDeviceID>.size)
-            )
-            if status != noErr { throw RecorderError.deviceSelection(status) }
+        guard let device = Self.captureDevice(uid: deviceUID) else { throw RecorderError.noInput }
+        guard let input = try? AVCaptureDeviceInput(device: device) else {
+            throw RecorderError.cannotOpen(device.localizedName)
         }
 
-        let inputFormat = input.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else { throw RecorderError.noInput }
-        guard let outputFormat = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: Self.sampleRate,
-            channels: 1,
-            interleaved: false
-        ), let converter = AVAudioConverter(from: inputFormat, to: outputFormat) else {
-            throw RecorderError.converter
+        // Sesión nueva en cada grabación: evita arrastrar estado de un micrófono anterior.
+        let session = AVCaptureSession()
+        let output = AVCaptureAudioDataOutput()
+        // El sistema entrega el audio ya convertido, sea cual sea el formato del micrófono.
+        output.audioSettings = [
+            AVFormatIDKey: kAudioFormatLinearPCM,
+            AVSampleRateKey: Self.sampleRate,
+            AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 32,
+            AVLinearPCMIsFloatKey: true,
+            AVLinearPCMIsNonInterleaved: false,
+            AVLinearPCMIsBigEndianKey: false,
+        ]
+        guard session.canAddInput(input), session.canAddOutput(output) else {
+            throw RecorderError.cannotOpen(device.localizedName)
         }
+        session.addInput(input)
+        session.addOutput(output)
 
         lock.lock()
         samples.removeAll(keepingCapacity: true)
         limitNotified = false
         lock.unlock()
 
-        // El mismo convertidor se usa en todos los bloques (mantiene el estado del filtro de remuestreo).
-        input.installTap(onBus: 0, bufferSize: 4096, format: inputFormat) { [weak self] buffer, _ in
-            self?.process(buffer, converter: converter, outputFormat: outputFormat)
-        }
-        engine.prepare()
-        do {
-            try engine.start()
-        } catch {
-            input.removeTap(onBus: 0)
-            throw error
-        }
-        self.engine = engine
+        output.setSampleBufferDelegate(self, queue: queue)
+        // Espera a que arranque: el sonido de inicio debe significar que ya está oyendo.
+        session.startRunning()
+        guard session.isRunning else { throw RecorderError.cannotOpen(device.localizedName) }
+        self.session = session
         isRecording = true
     }
 
     /// Para de grabar y devuelve todas las muestras (16 kHz, mono, Float32).
     func stop() -> [Float] {
-        guard isRecording, let engine else { return [] }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        self.engine = nil
+        guard isRecording, let session else { return [] }
+        session.stopRunning()
+        queue.sync {}      // termina de guardar el último bloque que ya había llegado
+        self.session = nil
         isRecording = false
 
         lock.lock()
@@ -100,30 +106,15 @@ final class AudioRecorder: @unchecked Sendable {
         return result
     }
 
-    /// Se ejecuta en el hilo de audio: convierte a 16 kHz mono y acumula.
-    private func process(_ buffer: AVAudioPCMBuffer, converter: AVAudioConverter, outputFormat: AVAudioFormat) {
-        let ratio = outputFormat.sampleRate / buffer.format.sampleRate
-        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
-        guard let output = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: capacity) else { return }
-
-        var consumed = false
-        var error: NSError?
-        let status = converter.convert(to: output, error: &error) { _, inputStatus in
-            if consumed {
-                inputStatus.pointee = .noDataNow
-                return nil
-            }
-            consumed = true
-            inputStatus.pointee = .haveData
-            return buffer
-        }
-        guard status != .error, error == nil,
-              let channel = output.floatChannelData?[0],
-              output.frameLength > 0
-        else { return }
-
-        let frames = Int(output.frameLength)
-        let chunk = UnsafeBufferPointer(start: channel, count: frames)
+    /// Se ejecuta en la cola de audio: acumula el bloque y avisa el nivel.
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        guard let block = CMSampleBufferGetDataBuffer(sampleBuffer) else { return }
+        let frames = CMBlockBufferGetDataLength(block) / MemoryLayout<Float>.size
+        guard frames > 0 else { return }
+        var chunk = [Float](repeating: 0, count: frames)
+        guard CMBlockBufferCopyDataBytes(
+            block, atOffset: 0, dataLength: frames * MemoryLayout<Float>.size, destination: &chunk
+        ) == kCMBlockBufferNoErr else { return }
 
         // Nivel RMS para el indicador visual.
         var sum: Float = 0

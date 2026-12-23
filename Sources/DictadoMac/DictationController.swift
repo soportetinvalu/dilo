@@ -109,8 +109,7 @@ final class DictationController: ObservableObject {
         }
 
         do {
-            let deviceID = settings.microphoneUID.isEmpty ? nil : AudioDevices.device(withUID: settings.microphoneUID)?.id
-            try recorder.start(deviceID: deviceID)
+            try recorder.start(deviceUID: settings.microphoneUID)
             state = .recording
             lastNotice = nil
             overlay.show(.recording)

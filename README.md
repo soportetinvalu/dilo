@@ -86,6 +86,8 @@ Para ver los registros de la app: `./scripts/run.sh --logs`.
 
 ## El pulido con ChatGPT (codex)
 
+**Versión 0.1.1, build 5:** graba del micrófono elegido aunque haya audífonos Bluetooth conectados.
+
 **Versión 0.1.1, build 3:** conexión gráfica desde **Ajustes → Conectar ChatGPT**.
 El login solo empieza al pulsar el botón; activar el pulido no conecta cuentas.
 Dilo comprueba la sesión inmediatamente antes de iniciarlo, pero Codex no ofrece
@@ -156,7 +158,7 @@ Sources/DictadoMac/
   HotkeyBinding.swift          Qué es "la tecla" (modificador solo / tecla + modificadores) y su nombre
   HotkeyManager.swift          CGEventTap: detecta pulsar/soltar la tecla en todo el sistema
   ShortcutRecorderView.swift   Grabador de atajo para Ajustes
-  AudioRecorder.swift          AVAudioEngine → 16 kHz, mono, Float32 en memoria
+  AudioRecorder.swift          AVCaptureSession → 16 kHz, mono, Float32 en memoria
   AudioDevices.swift           Lista de micrófonos (Core Audio)
   ParakeetTranscriber.swift    FluidAudio / Parakeet v3, carga al arrancar, español
   PolishPrompt.swift           Prompt en español y validación de la respuesta
