@@ -29,7 +29,7 @@ pesos locales sin descargarlos. Tiene firma ad hoc, no Developer ID ni notarizac
 En la Terminal, dentro de esta carpeta:
 
 ```bash
-./scripts/build.sh     # compila y crea dist/Dilo.app (firma ad-hoc, para uso personal)
+./scripts/build.sh     # compila y crea dist/Dilo.app (firma «Krios Local» si está en el llavero; si no, ad-hoc)
 ./scripts/run.sh       # abre la app
 ```
 
@@ -51,7 +51,7 @@ Al abrir por primera vez aparece la ventana de **Ajustes** y macOS pide el micr�
 
 En la sección *Permisos* de Ajustes aparece **Conceder…** cuando la app detecta un permiso pendiente; solicita el permiso o abre su panel. Activa «Dilo» en cada lista (puede figurar como «Dictado»). La app consulta los estados y reintenta activar la tecla, pero no garantiza que baste sin cerrar y abrir. Si macOS lo solicita, sal de Dilo y abre solo la copia actual. El micrófono tachado indica que la tecla no está activa.
 
-> **Ojo:** una compilación con firma ad hoc puede hacer que macOS deje de reconocer permisos anteriores o los pida de nuevo, aunque conservemos `local.dictado.DictadoMac`; no ocurre necesariamente en todos los casos. No se restablecen permisos automáticamente. Puedes usar una identidad de firma propia mediante `SIGN_IDENTITY="Nombre del certificado" ./scripts/build.sh`; este paquete no proporciona un certificado ni garantiza conservar TCC.
+> **Ojo:** una compilación con firma ad hoc puede hacer que macOS deje de reconocer permisos anteriores o los pida de nuevo, aunque conservemos `local.dictado.DictadoMac`; no ocurre necesariamente en todos los casos. No se restablecen permisos automáticamente. Puedes usar una identidad de firma propia mediante `SIGN_IDENTITY="Nombre del certificado" ./scripts/build.sh`; este paquete no proporciona un certificado ni garantiza conservar TCC. Con el certificado «Krios Local» en el llavero, `scripts/build.sh` firma siempre con la misma identidad y los permisos se conservan entre versiones.
 
 **Si figuran activos pero no funcionan:** sal de Dilo y de cualquier Dictado abierto. En **Privacidad y seguridad → Accesibilidad**, selecciona su entrada y quítala con **−**, si existe; **quitar una entrada de privacidad no elimina la app, ajustes ni archivos**. Añade con **+** la copia actual en **tu carpeta de usuario → Aplicaciones → Dilo** (`~/Applications/Dilo.app`) y actívala. Repite en **Monitoreo de entrada** si ofrece esos botones. En **Micrófono**, o sin **−/+**, desactiva y activa el permiso si es posible; vuelve a abrir Dilo y usa **Conceder…** si aparece. No elijas Dictado ni una copia de respaldo. Esto puede ayudar, pero **no garantiza resolver el fallo**: si persiste, guarda una captura y solicita diagnóstico sin borrar apps. Pasos completos: **LEEME CHRISTIAN.txt**.
 
@@ -171,7 +171,7 @@ Sources/DictadoMac/
   SettingsView.swift           Ventana de Ajustes (SwiftUI)
 Resources/Info.plist           LSUIElement, descripción del micrófono
 Resources/DictadoMac.entitlements
-scripts/build.sh               Compila, monta Dilo.app y firma ad-hoc
+scripts/build.sh               Compila, monta Dilo.app y firma (fija si existe, si no ad-hoc)
 scripts/run.sh                 Abre la app (--logs para ver registros)
 scripts/selftest.sh            Pruebas de la lógica sin AppKit (también corren en Linux)
 SelfTests/main.swift

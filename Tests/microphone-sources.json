@@ -1,0 +1,7 @@
+{
+  "description": "Cambio aprobado: grabar del micrófono elegido aunque haya audífonos Bluetooth (23-dic-2026).",
+  "files": {
+    "Sources/DictadoMac/AudioRecorder.swift": "653e92eea09d38efe856483af0782ee9fed81013ad84ac94af797bd24b83ab39",
+    "Sources/DictadoMac/DictationController.swift": "188c8968556c201b8ac5a7f0b8ff5d1f6df5bc1673544b88219686878fe6627d"
+  }
+}

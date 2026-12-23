@@ -26,7 +26,13 @@ if (( ${MACOS_VERSION%%.*} < 14 )); then
   exit 1
 fi
 
-SIGN_IDENTITY="${SIGN_IDENTITY:--}"
+# Firma fija del llavero («Krios Local») para que macOS conserve los permisos entre versiones.
+# Si ese certificado no está (otro Mac, CI), firma ad hoc. SIGN_IDENTITY manda sobre ambas.
+if [[ -z "${SIGN_IDENTITY:-}" ]]; then
+  IDENTITIES="$(security find-identity -p codesigning 2>/dev/null || true)"
+  if [[ "$IDENTITIES" == *'"Krios Local"'* ]]; then SIGN_IDENTITY="Krios Local"; else SIGN_IDENTITY="-"; fi
+fi
+echo "==> Firma: $SIGN_IDENTITY"
 echo "==> Compilando Dilo. La primera vez descarga FluidAudio y puede tardar varios minutos…"
 swift build -c release
 BIN_PATH="$(swift build -c release --show-bin-path)"

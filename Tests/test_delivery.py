@@ -39,7 +39,7 @@ class Resources(unittest.TestCase):
         self.assertEqual(p["CFBundleIconFile"], "Dilo.icns")
         self.assertTrue(p["LSUIElement"])
         self.assertEqual(p["CFBundleShortVersionString"], "0.1.1")
-        self.assertEqual(p["CFBundleVersion"], "3")
+        self.assertEqual(p["CFBundleVersion"], "5")
         self.assertIn("Dilo necesita", p["NSMicrophoneUsageDescription"])
 
     def test_original_exact_and_all_icns_pixels(self):
@@ -82,11 +82,16 @@ class Resources(unittest.TestCase):
             "Sources/DictadoMac/AppSettings.swift", "Sources/DictadoMac/TextPolisher.swift",
             "Sources/DictadoMac/SettingsView.swift", "Sources/DictadoMac/CodexConnection.swift",
         })
-        for path, digest in login_delta["files"].items():
+        mic_delta = json.loads((ROOT / "Tests/microphone-sources.json").read_text())
+        self.assertEqual(set(mic_delta["files"]), {
+            "Sources/DictadoMac/AudioRecorder.swift", "Sources/DictadoMac/DictationController.swift",
+        })
+        deltas = {**login_delta["files"], **mic_delta["files"]}
+        for path, digest in deltas.items():
             self.assertEqual(hashlib.sha256((ROOT / path).read_bytes()).hexdigest(), digest, path)
         for path, digest in baseline["files"].items():
-            if path in login_delta["files"]:
-                continue  # Solo delta identificado y fijado arriba, no bloques enmascarados.
+            if path in deltas:
+                continue  # Solo deltas identificados y fijados arriba, no bloques enmascarados.
             with self.subTest(path=path):
                 data = (ROOT / path).read_bytes()
                 if path.endswith("AppDelegate.swift"):
