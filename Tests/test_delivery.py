@@ -221,6 +221,7 @@ elif name == 'codesign':
     if os.environ.get('FAIL_SIGN'): sys.exit(1)
     if os.environ.get('FAIL_COPIED') and '.Dilo-nueva.' in target: sys.exit(1)
     if os.environ.get('FAIL_FINAL') and target == os.environ['HOME']+'/Applications/Dilo.app': sys.exit(1)
+elif name == 'security': print(os.environ.get('IDENTITIES', '     0 identities found'))
 elif name == 'ditto':
     if os.environ.get('FAIL_COPY'): sys.exit(1)
     shutil.copytree(*args)
@@ -248,7 +249,7 @@ class ScriptSafetyWithMocks(unittest.TestCase):
         dispatcher = self.mockbin / "dispatcher"
         dispatcher.write_text(MOCK)
         dispatcher.chmod(0o755)
-        for name in ["uname", "sw_vers", "swift", "PlistBuddy", "codesign", "ditto", "pgrep", "mv"]:
+        for name in ["uname", "sw_vers", "swift", "PlistBuddy", "codesign", "security", "ditto", "pgrep", "mv"]:
             (self.mockbin / name).symlink_to(dispatcher)
         # Solo en la copia de prueba se sustituye la ruta Apple absoluta.
         for name in ["install.sh", "verify-app.sh"]:
@@ -373,6 +374,14 @@ class ScriptSafetyWithMocks(unittest.TestCase):
         self.assertEqual(len(backup), 1)
         self.assertEqual(self.marker(backup[0]), first)
         self.assert_untouched()
+
+    def test_build_signs_with_fixed_identity_when_available(self):
+        fixed = '  1) ABC "Krios Local"'
+        for env, expected in [({}, "-"), ({"IDENTITIES":fixed}, "Krios Local"), ({"IDENTITIES":fixed, "SIGN_IDENTITY":"-"}, "-")]:
+            with self.subTest(env=env):
+                result = self.run_script("build.sh", **env)
+                self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
+                self.assertIn(f"==> Firma: {expected}\n", result.stdout)
 
     def test_build_failures_leave_installed_app_untouched(self):
         for condition in [{"FAIL_BUILD":"1"}, {"FAIL_SIGN":"1"}, {"SWIFT_VERSION":"5.9"}, {"ARCH":"x86_64"}, {"MACOS_VERSION":"13.6"}]:
